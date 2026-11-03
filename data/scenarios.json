@@ -1,0 +1,62 @@
+[
+  {
+    "title": "NVIDIA Blackwell Ultra GPU Benchmarks Reveal 3.5x Throughput Improvement for LLM Inference",
+    "source": "SemiAnalysis",
+    "content": "Independent MLPerf testing validates massive memory bandwidth advantages in high-density rack clusters, exceeding hyperscaler efficiency targets.",
+    "timestamp": "2026-11-03T10:00:00Z"
+  },
+  {
+    "title": "DOJ Issues Subpoenas in Antitrust Investigation Concerning AI Chip Bundling and Exclusive Cloud Allocations",
+    "source": "Bloomberg Markets",
+    "content": "Federal antitrust enforcement officials expand probe into semiconductor supplier market dominance and networking bundle pricing practices.",
+    "timestamp": "2026-11-03T10:15:00Z"
+  },
+  {
+    "title": "NHTSA Opens Safety Recall Probe Covering 350,000 Electric Vehicles Over Power Steering Assist Failure",
+    "source": "Automotive News",
+    "content": "Federal highway regulators receive dozens of driver complaints alleging sudden loss of power steering at highway speeds, prompting immediate formal evaluation.",
+    "timestamp": "2026-11-03T10:30:00Z"
+  },
+  {
+    "title": "Quarterly Electric Vehicle Deliveries Top Consensus Estimates Following European Port Bottleneck Clearing",
+    "source": "Reuters Auto",
+    "content": "Company delivers 472,000 vehicles worldwide in the quarter, outpacing analyst expectations as supply chain delays ease across key distribution channels.",
+    "timestamp": "2026-11-03T10:45:00Z"
+  },
+  {
+    "title": "Legacy Broadcast Television Ad Revenue Plunges 14% as Cord-Cutting Accelerates Past Forecasts",
+    "source": "Variety Intelligence",
+    "content": "Major studio conglomerates warn of persistent linear subscriber decay, dampening broadcast network profitability across upfront commitments.",
+    "timestamp": "2026-11-03T11:00:00Z"
+  },
+  {
+    "title": "Direct-to-Consumer Streaming Platform Renews Exclusive National College Football Broadcasting Rights for $4.2B",
+    "source": "Sports Business Journal",
+    "content": "Five-year rights extension locks down premier Saturday college football inventory, reinforcing live sports engagement while increasing fixed amortized content costs.",
+    "timestamp": "2026-11-03T11:15:00Z"
+  },
+  {
+    "title": "Registration for 42nd Annual Metropolitan Marathon Opens to General Public Next Monday",
+    "source": "City Gazette",
+    "content": "Civic organizers announce course routes, road closures, and participant caps for the upcoming marathon weekend.",
+    "timestamp": "2026-11-03T11:30:00Z"
+  },
+  {
+    "title": "National Weather Service Issues Severe Winter Blizzard Warning for Upper Midwest Counties",
+    "source": "Weather Wire",
+    "content": "Heavy snowfall accumulation and freezing gale-force wind gusts expected to disrupt regional transit and school districts.",
+    "timestamp": "2026-11-03T11:45:00Z"
+  },
+  {
+    "title": "Regional Retail Pharmacy Chain Walgreens Reports Slight Revenue Miss Due to Front-End Merchandise Softness",
+    "source": "Retail Dive",
+    "content": "Pharmacy operations remained steady while discretionary foot-traffic retail purchases contracted 3% year-over-year.",
+    "timestamp": "2026-11-03T12:00:00Z"
+  },
+  {
+    "title": "Pop Superstar Announces Surprise Fall Stadium World Tour and Limited Edition Vinyl Release",
+    "source": "Billboard",
+    "content": "Global music sensation reveals 30-city arena tour dates with presale ticket registration opening tomorrow morning.",
+    "timestamp": "2026-11-03T12:15:00Z"
+  }
+]
