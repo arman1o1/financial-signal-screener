@@ -15,10 +15,10 @@ class StructuredModel(BaseModel):
 
 class MarketSignal(StructuredModel):
     """Raw incoming corporate or financial news signal."""
-    title: str = Field(description="Headline or title of the market signal")
-    source: str = Field(default="Newswire", description="Originating news or filing source")
-    content: str = Field(default="", description="Detailed body text or press release excerpt")
-    timestamp: str = Field(default="", description="ISO-8601 or formatted publication timestamp")
+    title: str = Field(max_length=500, description="Headline or title of the market signal")
+    source: str = Field(default="Newswire", max_length=150, description="Originating news or filing source")
+    content: str = Field(default="", max_length=20000, description="Detailed body text or press release excerpt")
+    timestamp: str = Field(default="", max_length=60, description="ISO-8601 or formatted publication timestamp")
 
 
 class MarketSignalClassification(StructuredModel):

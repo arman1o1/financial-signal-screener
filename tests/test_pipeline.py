@@ -43,6 +43,19 @@ def test_models_strictness():
         )
 
 
+def test_payload_max_length_security():
+    """Verifies that oversized payloads trigger ValidationError for DoS protection."""
+    with pytest.raises(ValidationError):
+        MarketSignal(
+            title="A" * 501,  # Exceeds max_length=500
+        )
+    with pytest.raises(ValidationError):
+        MarketSignal(
+            title="Normal Title",
+            content="B" * 20001,  # Exceeds max_length=20000
+        )
+
+
 def test_db_initialization_and_seed(setup_test_db):
     """Verifies database initialization and presence of the 3 covered companies."""
     chip = load_company_memory(setup_test_db, "chipmaker")
@@ -153,3 +166,28 @@ def test_fastapi_server_endpoints(setup_test_db):
         res_audit = client.get("/api/v1/audit?limit=5")
         assert res_audit.status_code == 200
         assert len(res_audit.json()) >= 1
+
+
+def test_webhook_ssrf_protection():
+    """Verifies that SSRF attempts to cloud metadata IPs or invalid protocols are blocked."""
+    from dispatcher import dispatch_webhook
+    from models import TelemetryMetrics
+
+    dummy_result = SignalWorkflowResult(
+        signal_id="sig_test_ssrf",
+        title="Test",
+        target_company="chipmaker",
+        processing_path="quick_update",
+        decision_action="buy",
+        risk_level="low",
+        confidence=0.9,
+        summary="Summary",
+        time_horizon="12_months",
+        steps_executed=["classify_signal"],
+        telemetry=TelemetryMetrics(total_duration_ms=50.0),
+    )
+
+    # Metadata service blocked
+    assert dispatch_webhook(dummy_result, webhook_url="http://169.254.169.254/latest/meta-data") is False
+    # Insecure scheme blocked
+    assert dispatch_webhook(dummy_result, webhook_url="ftp://malicious.site/hook") is False

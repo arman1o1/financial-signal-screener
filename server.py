@@ -4,9 +4,22 @@ Accepts synchronous signal payloads, executes sub-second routing, and returns au
 """
 
 from contextlib import asynccontextmanager
+import logging
+import os
 from typing import Any
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+
+logger = logging.getLogger("screener.server")
+
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000"
+    ).split(",")
+    if origin.strip()
+]
 
 from db import DEFAULT_DB_PATH, get_audit_logs, init_db, load_company_memory
 from dispatcher import dispatch_result
@@ -30,9 +43,9 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -60,7 +73,8 @@ def evaluate_signal(signal: MarketSignal, background_tasks: BackgroundTasks) -> 
         background_tasks.add_task(dispatch_result, result, render_terminal=False)
         return result
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Pipeline processing failed: {str(exc)}")
+        logger.exception("Signal evaluation failed unexpectedly: %s", exc)
+        raise HTTPException(status_code=500, detail="Internal signal processing error")
 
 
 @app.get("/api/v1/companies/{alias}", response_model=CompanyMemoryContext, tags=["Company Memory"])

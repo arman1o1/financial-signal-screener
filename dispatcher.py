@@ -7,6 +7,7 @@ Multi-sink dispatcher delivering audited evaluation results to:
 
 import os
 from typing import Any
+from urllib.parse import urlparse
 import requests
 from rich.console import Console
 from rich.panel import Panel
@@ -77,6 +78,16 @@ def dispatch_webhook(result: SignalWorkflowResult, webhook_url: str | None = Non
     """Dispatches result payload via HTTP POST to an external webhook receiver."""
     url = webhook_url or os.getenv("WEBHOOK_ALERT_URL")
     if not url:
+        return False
+
+    parsed = urlparse(url)
+    # SSRF guard: Require standard HTTP/HTTPS schemes and block cloud metadata IP
+    if parsed.scheme not in ["https", "http"] or not parsed.netloc:
+        console.print(f"[yellow]Warning: Insecure or invalid webhook URL: {url}[/]")
+        return False
+
+    if parsed.hostname in ["169.254.169.254", "metadata.google.internal"]:
+        console.print("[red]Security Error: Attempted dispatch to cloud metadata service blocked.[/]")
         return False
 
     try:
