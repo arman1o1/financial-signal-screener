@@ -82,7 +82,7 @@ def run_signal_pipeline(
         result = SignalWorkflowResult(
             signal_id=signal_id,
             title=signal.title,
-            target_company="other",
+            target_company=classification.target_company,
             processing_path="ignore",
             decision_action="ignore",
             risk_level="low",

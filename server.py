@@ -5,7 +5,7 @@ Accepts synchronous signal payloads, executes sub-second routing, and returns au
 
 from contextlib import asynccontextmanager
 from typing import Any
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from db import DEFAULT_DB_PATH, get_audit_logs, init_db, load_company_memory
@@ -49,15 +49,15 @@ def health_check() -> dict[str, str]:
 
 
 @app.post("/api/v1/signal", response_model=SignalWorkflowResult, tags=["Surveillance"])
-def evaluate_signal(signal: MarketSignal) -> SignalWorkflowResult:
+def evaluate_signal(signal: MarketSignal, background_tasks: BackgroundTasks) -> SignalWorkflowResult:
     """
     Evaluates an incoming market signal synchronously.
     Guarantees response completion within the <1.5s SLA.
     """
     try:
         result = run_signal_pipeline(signal, db_path=DEFAULT_DB_PATH)
-        # Dispatch in background/non-blocking
-        dispatch_result(result, render_terminal=False)
+        # Dispatch in background task so webhook calls do not delay response
+        background_tasks.add_task(dispatch_result, result, render_terminal=False)
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Pipeline processing failed: {str(exc)}")

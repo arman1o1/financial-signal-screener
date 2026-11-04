@@ -20,7 +20,7 @@ def get_connection(db_path: Path | str = DEFAULT_DB_PATH, read_only: bool = Fals
     path.parent.mkdir(parents=True, exist_ok=True)
 
     if read_only and path.exists():
-        uri = f"file:{path.resolve()}?mode=ro"
+        uri = f"file:{path.resolve().as_posix()}?mode=ro"
         conn = sqlite3.connect(uri, uri=True)
     else:
         conn = sqlite3.connect(str(path))

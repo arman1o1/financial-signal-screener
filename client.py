@@ -203,6 +203,10 @@ def call_structured_cerebras(
             return schema_model.model_validate_json(content), metrics
 
         except (RateLimitError, APIStatusError) as err:
+            status_code = getattr(err, "status_code", None)
+            # Fail fast on non-retryable 4xx client errors (unauthorized, bad request, forbidden)
+            if status_code is not None and status_code not in [429, 500, 502, 503, 504]:
+                raise
             last_error = err
             if attempt == max_attempts:
                 break

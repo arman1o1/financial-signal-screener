@@ -6,7 +6,7 @@ Real-Time Financial Signal & Compliance Screener.
 from pathlib import Path
 import pytest
 from pydantic import ValidationError
-from starlette.testclient import TestClient
+from fastapi.testclient import TestClient
 
 import sys
 sys.path.append(str(Path(__file__).parent.parent))
@@ -124,33 +124,32 @@ def test_pipeline_active_path_sla(setup_test_db):
 
 def test_fastapi_server_endpoints(setup_test_db):
     """Verifies FastAPI health, company memory, audit, and signal evaluation endpoints."""
-    client = TestClient(app)
+    with TestClient(app) as client:
+        # 1. Health check
+        res_health = client.get("/healthz")
+        assert res_health.status_code == 200
+        assert res_health.json()["status"] == "healthy"
 
-    # 1. Health check
-    res_health = client.get("/healthz")
-    assert res_health.status_code == 200
-    assert res_health.json()["status"] == "healthy"
+        # 2. Company context
+        res_comp = client.get("/api/v1/companies/chipmaker")
+        assert res_comp.status_code == 200
+        assert res_comp.json()["target_company"] == "chipmaker"
+        assert res_comp.json()["previous_decision"] == "buy"
 
-    # 2. Company context
-    res_comp = client.get("/api/v1/companies/chipmaker")
-    assert res_comp.status_code == 200
-    assert res_comp.json()["target_company"] == "chipmaker"
-    assert res_comp.json()["previous_decision"] == "buy"
+        # 3. Synchronous signal evaluation
+        payload = {
+            "title": "Automotive recall announced for 200,000 late-model EVs over battery overheating",
+            "source": "AutoNews Wire",
+            "content": "Regulators recommend immediate firmware patching.",
+            "timestamp": "2026-11-03T20:00:00Z"
+        }
+        res_signal = client.post("/api/v1/signal", json=payload)
+        assert res_signal.status_code == 200
+        data = res_signal.json()
+        assert data["target_company"] == "automotive_company"
+        assert data["telemetry"]["total_duration_ms"] <= 1500.0
 
-    # 3. Synchronous signal evaluation
-    payload = {
-        "title": "Automotive recall announced for 200,000 late-model EVs over battery overheating",
-        "source": "AutoNews Wire",
-        "content": "Regulators recommend immediate firmware patching.",
-        "timestamp": "2026-11-03T20:00:00Z"
-    }
-    res_signal = client.post("/api/v1/signal", json=payload)
-    assert res_signal.status_code == 200
-    data = res_signal.json()
-    assert data["target_company"] == "automotive_company"
-    assert data["telemetry"]["total_duration_ms"] <= 1500.0
-
-    # 4. Audit trail check
-    res_audit = client.get("/api/v1/audit?limit=5")
-    assert res_audit.status_code == 200
-    assert len(res_audit.json()) >= 1
+        # 4. Audit trail check
+        res_audit = client.get("/api/v1/audit?limit=5")
+        assert res_audit.status_code == 200
+        assert len(res_audit.json()) >= 1

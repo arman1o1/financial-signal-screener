@@ -141,10 +141,6 @@ def main() -> None:
     batch_start = time.perf_counter()
 
     for i, sig in enumerate(signals, 1):
-        if args.filter_ticker:
-            # Quick filter if requested
-            pass
-
         result = run_signal_pipeline(sig, db_path=args.db)
 
         if args.filter_ticker and result.target_company != args.filter_ticker:
