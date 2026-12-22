@@ -1,12 +1,19 @@
-"""
-Sub-100ms cognitive triage router for incoming market signals.
+"""Sub-100ms cognitive triage router for incoming market signals.
+
 Classifies signal relevance, maps entity to tracked alias, and assigns
-one of four execution paths: ignore, quick_update, fact_refresh, full_review.
+one of four execution paths: ``ignore``, ``quick_update``, ``fact_refresh``, ``full_review``.
 """
 
+from __future__ import annotations
+
 from typing import Any
-from client import call_structured_cerebras
-from models import MarketSignal, MarketSignalClassification, TelemetryMetrics
+
+from financial_signal_screener.client import call_structured_cerebras
+from financial_signal_screener.models import (
+    MarketSignal,
+    MarketSignalClassification,
+    TelemetryMetrics,
+)
 
 ROUTER_SYSTEM_PROMPT = """
 You are an institutional financial signal router for an equity research coverage universe.
@@ -61,12 +68,12 @@ def classify_market_signal(
     )
 
     telemetry = TelemetryMetrics(
-        total_duration_ms=raw_metrics["total_time_ms"],
-        classification_ms=raw_metrics["total_time_ms"],
-        tokens_per_second=raw_metrics["tokens_per_second"],
-        completion_tokens=raw_metrics["completion_tokens"],
-        latency_ms=raw_metrics["latency_ms"],
-        provider=raw_metrics["provider"],
+        total_duration_ms=float(raw_metrics["total_time_ms"]),
+        classification_ms=float(raw_metrics["total_time_ms"]),
+        tokens_per_second=float(raw_metrics["tokens_per_second"]),
+        completion_tokens=int(raw_metrics["completion_tokens"]),
+        latency_ms=float(raw_metrics["latency_ms"]),
+        provider=str(raw_metrics["provider"]),
     )
 
     return classification, telemetry

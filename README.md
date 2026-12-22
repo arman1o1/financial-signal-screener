@@ -1,134 +1,127 @@
 # Real-Time Financial Signal & Compliance Screener
 
-A low-latency market surveillance and thesis updating engine powered by Cerebras ultra-fast inference (`gpt-oss-120b`). The system processes unstructured financial news, regulatory filings, and corporate press releases in real time, routing signals into dynamic cognitive execution paths and updating investment stances in sub-second latency.
+[![CI](https://github.com/arman1o1/financial-signal-screener/actions/workflows/ci.yml/badge.svg)](https://github.com/arman1o1/financial-signal-screener/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Conventional LLM surveillance pipelines rely on asynchronous message brokers, background workers, and polling loops that introduce 15 to 45 second delays. By leveraging Cerebras' 1,500+ tokens-per-second generation velocity, this engine executes signal triage, relational memory lookup, fact extraction, and delta thesis comparison within a single synchronous request lifecycle (<1.5s SLA).
+A low-latency market surveillance and thesis-updating engine powered by Cerebras structured inference (`gpt-oss-120b`). The system processes unstructured financial news, regulatory filings, and corporate press releases in real time, routing signals into dynamic cognitive execution paths and updating investment stances within a sub-second to 1.5s SLA.
 
----
+Conventional LLM surveillance pipelines rely on asynchronous message brokers, background workers, and polling loops that introduce 15 to 45 second delays. By pairing Cerebras' high-throughput structured decoding with selective path routing and SQLite WAL memory, this engine executes signal triage, relational memory lookup, fact extraction, and delta thesis comparison within a single synchronous request lifecycle.
 
 ## Architecture Overview
 
 ```mermaid
 flowchart TD
-    In[Incoming Financial Signal] --> Router{Cognitive Router <100ms}
-    Router -->|Path: ignore| EarlyExit[Audit Log & Early Exit]
-    Router -->|Path: quick_update| Memory[Load SQLite Memory]
-    Router -->|Path: fact_refresh| Memory
-    Router -->|Path: full_review| Memory
-    Memory --> Extract[Extract Fresh Facts & Metrics]
-    Extract -->|quick_update| Decision[Synthesize Decision Update]
-    Extract -->|fact_refresh / full_review| Compare[Compare Delta vs Prior Thesis]
+    In["Incoming Financial Signal"] --> Router{"Cognitive Router (<100ms)"}
+    Router -->|"Path: ignore"| EarlyExit["Audit Log & Early Exit"]
+    Router -->|"Path: quick_update"| Memory["Load SQLite Memory"]
+    Router -->|"Path: fact_refresh"| Memory
+    Router -->|"Path: full_review"| Memory
+    Memory --> Extract["Extract Fresh Facts & Metrics"]
+    Extract -->|"quick_update"| Decision["Synthesize Decision Update"]
+    Extract -->|"fact_refresh / full_review"| Compare["Compare Delta vs Prior Thesis"]
     Compare --> Decision
-    Decision --> Sinks[Multi-Sink Dispatch: Rich Terminal, SQLite Audit, Webhook]
+    Decision --> Sinks["Multi-Sink Dispatch: Rich Terminal, SQLite Audit, Webhook"]
 ```
 
 The engine classifies each incoming signal into one of four execution paths:
-- **`ignore`**: Irrelevant noise or untracked companies short-circuit immediately in <45ms.
-- **`quick_update`**: Confirmatory news reinforcing current thesis executes fact extraction and decision synthesis, skipping comparison.
-- **`fact_refresh`**: Relevant updates adding new operational data trigger a delta comparison against prior analyst notes.
-- **`full_review`**: Material disruptions (regulatory probes, recalls, margin collapse) trigger deep thesis re-evaluation.
 
----
+- **`ignore`**: Irrelevant noise or untracked companies short-circuit immediately after triage.
+- **`quick_update`**: Confirmatory news reinforcing the current thesis executes fact extraction and decision synthesis, skipping delta comparison.
+- **`fact_refresh`**: Incremental operational updates trigger a delta comparison against prior analyst notes.
+- **`full_review`**: Material disruptions (regulatory probes, recalls, margin collapse) trigger full thesis re-evaluation.
 
 ## Project Structure
 
-```
+```text
 .
-├── client.py              # Cerebras SDK wrapper with exponential backoff & deterministic simulator
-├── db.py                  # SQLite storage (WAL mode, company memory, audit logging, baseline seeds)
-├── dispatcher.py          # Multi-sink dispatcher (Rich terminal cards, SQLite audit, Webhook POST)
-├── ingest_rss.py          # Live RSS ingestion for SEC EDGAR 8-K filings and Yahoo Finance
-├── models.py              # Strict Pydantic v2 data contracts (extra="forbid")
-├── pipeline.py            # Synchronous multi-tool workflow orchestrator
-├── screener.py            # Interactive CLI runner with replay mode and SLA compliance scorecards
-├── server.py              # FastAPI webhook and REST service
+├── .github/workflows/ci.yml               # Ruff, mypy, and pytest CI across Python 3.10–3.12
+├── src/financial_signal_screener/
+│   ├── __init__.py                        # Public package exports and version
+│   ├── cli.py                             # `signal-screener` CLI (replay, live RSS, JSON, SLA scorecard)
+│   ├── client.py                          # Cerebras SDK wrapper, backoff retries, and deterministic simulator
+│   ├── db.py                              # Context-managed SQLite storage (WAL mode, busy timeout, seeds)
+│   ├── dispatcher.py                      # Multi-sink dispatcher (Rich cards, SSRF-hardened webhooks)
+│   ├── ingest_rss.py                      # Live RSS ingestion (SEC EDGAR 8-K, Yahoo Finance, HTML cleanup)
+│   ├── models.py                          # Strict Pydantic v2 data contracts (extra="forbid")
+│   ├── pipeline.py                        # Synchronous multi-stage cognitive workflow orchestrator
+│   ├── router.py                          # Sub-100ms cognitive triage router
+│   ├── server.py                          # FastAPI webhook/REST service with `create_app` factory
+│   └── py.typed                           # PEP 561 typing marker
 ├── data/
-│   └── scenarios.json     # Calibrated benchmark test suite spanning all 4 routing paths
-├── specs/                 # Spec-Driven Development (SDD) constitution, architecture, and roadmap
-├── tests/
-│   └── test_pipeline.py   # Pytest unit and latency SLA test suite
-├── .env.example           # Example configuration template
-├── requirements.txt       # Python dependencies
+│   └── scenarios.json                     # Calibrated benchmark suite spanning all 4 routing paths
+├── specs/                                 # Spec-Driven Development constitution, architecture, and roadmap
+├── tests/                                 # Offline CPU-runnable pytest suite
+├── pyproject.toml                         # Hatchling packaging, CLI scripts, Ruff, mypy, and pytest config
+├── LICENSE                                # MIT License
 └── README.md
 ```
-
----
 
 ## Setup
 
 ### Prerequisites
+
 - Python 3.10 or higher
-- Cerebras Cloud API key (optional for offline evaluation; deterministic simulator activates automatically if unset)
+- Cerebras Cloud API key (optional for offline evaluation; a deterministic simulator activates automatically when `CEREBRAS_API_KEY` is unset)
 
 ### Installation
 
-1. Clone the repository and navigate into the project directory:
-   ```bash
-   git clone <repository-url>
-   cd financial-signal-screener
-   ```
+```bash
+git clone https://github.com/arman1o1/financial-signal-screener.git
+cd financial-signal-screener
 
-2. Create and activate a virtual environment:
-   ```bash
-   python -m venv .venv
-   # On Linux/macOS:
-   source .venv/bin/activate
-   # On Windows:
-   .venv\Scripts\activate
-   ```
+# Using uv (recommended)
+uv venv
+uv pip install -e ".[dev]"
 
-3. Install required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+# Or standard venv + pip
+python -m venv .venv
+source .venv/bin/activate      # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
 
-4. Configure environment variables:
-   ```bash
-   cp .env.example .env
-   ```
-   Edit `.env` and set your `CEREBRAS_API_KEY`:
-   ```ini
-   CEREBRAS_API_KEY=your_cerebras_api_key_here
-   CEREBRAS_MODEL=gpt-oss-120b
-   ```
+Configure environment variables (optional for offline simulator mode):
 
----
+```bash
+cp .env.example .env
+```
+
+Set `CEREBRAS_API_KEY` and `CEREBRAS_MODEL` (default `gpt-oss-120b`) in `.env` for live Cerebras inference.
 
 ## Usage
 
-### 1. Command-Line Interface (CLI)
+### 1. Command-Line Interface (`signal-screener`)
 
-#### Replay Benchmark Scenarios
-Evaluate the pre-calibrated scenario suite and generate a terminal SLA compliance scorecard:
+Replay the calibrated benchmark suite and print an SLA compliance scorecard:
+
 ```bash
-python screener.py --replay data/scenarios.json
+signal-screener --replay data/scenarios.json
 ```
 
-#### Filter by Covered Company
-Restrict processing to a specific entity alias (`chipmaker`, `automotive_company`, `media_company`):
+Filter results to a specific tracked company (`chipmaker`, `automotive_company`, `media_company`):
+
 ```bash
-python screener.py --replay data/scenarios.json --filter-ticker chipmaker
+signal-screener --replay data/scenarios.json --filter-ticker chipmaker --verbose
 ```
 
-#### Stream Live RSS Feeds
-Poll recent SEC EDGAR 8-K filings and Yahoo Finance corporate headlines:
+Emit machine-readable JSON without mutating the SQLite database:
+
 ```bash
-python screener.py --live-rss
+signal-screener --replay data/scenarios.json --no-save --json
 ```
 
-#### Verbose Telemetry
-Display per-step execution paths, token counts, and latency breakdowns:
+Poll live SEC EDGAR 8-K and Yahoo Finance RSS feeds (falls back cleanly to curated signals if offline):
+
 ```bash
-python screener.py --replay data/scenarios.json --verbose
+signal-screener --live-rss --limit 5
 ```
 
----
+### 2. FastAPI Webhook & REST Service
 
-### 2. FastAPI Webhook Service
+Start the API server:
 
-Start the REST API server:
 ```bash
-uvicorn server:app --host 0.0.0.0 --port 8000 --reload
+uvicorn financial_signal_screener.server:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 #### Endpoints
@@ -143,34 +136,21 @@ uvicorn server:app --host 0.0.0.0 --port 8000 --reload
       "content": "Datacenter rack allocations sold out through Q3 next year."
     }'
   ```
+- **`GET /api/v1/companies/{alias}`**: Retrieve active thesis and historical fact memory for a covered company (`chipmaker`, `automotive_company`, `media_company`).
+- **`GET /api/v1/audit?limit=10`**: Inspect immutable compliance audit logs.
+- **`GET /healthz`**: Service health status, active model name, and database mode.
 
-- **`GET /api/v1/companies/{alias}`**: Retrieve active thesis and historical fact memory for a covered company.
-  ```bash
-  curl http://localhost:8000/api/v1/companies/chipmaker
-  ```
+## Testing & Quality Checks
 
-- **`GET /api/v1/audit`**: Inspect immutable compliance audit logs.
-  ```bash
-  curl http://localhost:8000/api/v1/audit?limit=10
-  ```
+All checks run offline on CPU with zero external API keys required:
 
-- **`GET /healthz`**: Service health status and connectivity check.
-  ```bash
-  curl http://localhost:8000/healthz
-  ```
-
----
-
-## Testing
-
-Run the automated test suite with pytest:
 ```bash
+ruff check src tests
+ruff format --check src tests
+mypy src
 pytest tests/ -v
 ```
 
-The test suite validates:
-- Pydantic strict schema validation and payload length constraints
-- SQLite connection pooling, WAL mode, and baseline seed data
-- Cognitive router triage accuracy across noise and covered companies
-- Sub-100ms early-exit and sub-1,500ms active pipeline SLA compliance
-- FastAPI endpoints and outbound webhook SSRF protections
+## License
+
+MIT – see [LICENSE](LICENSE).

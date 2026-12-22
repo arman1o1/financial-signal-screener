@@ -1,80 +1,92 @@
-"""
-Automated unit test suite and latency SLA verification for
-Real-Time Financial Signal & Compliance Screener.
-"""
+"""Core unit tests for domain models, SQLite storage, cognitive router, and pipeline SLA."""
+
+from __future__ import annotations
 
 from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
-from fastapi.testclient import TestClient
 
-import sys
-sys.path.append(str(Path(__file__).parent.parent))
-
-from db import DEFAULT_DB_PATH, get_audit_logs, init_db, load_company_memory
-from models import (
-    MarketSignal,
-    MarketSignalClassification,
-    MarketSignalDecision,
-    SignalWorkflowResult,
+from financial_signal_screener.client import _infer_company_alias
+from financial_signal_screener.db import (
+    get_audit_logs,
+    init_db,
+    load_company_memory,
+    seed_default_companies,
 )
-from pipeline import run_signal_pipeline
-from router import classify_market_signal
-from server import app
+from financial_signal_screener.models import CompanyMemoryContext, MarketSignal, TelemetryMetrics
+from financial_signal_screener.pipeline import run_signal_pipeline
+from financial_signal_screener.router import classify_market_signal
 
 
-@pytest.fixture(autouse=True)
-def setup_test_db(tmp_path: Path, monkeypatch):
+@pytest.fixture
+def isolated_db(tmp_path: Path) -> Path:
     """Initializes a temporary SQLite database for test isolation."""
     test_db = tmp_path / "test_memory.sqlite"
     init_db(test_db)
-    monkeypatch.setattr("db.DEFAULT_DB_PATH", test_db)
-    monkeypatch.setattr("server.DEFAULT_DB_PATH", test_db)
-    monkeypatch.setattr("pipeline.DEFAULT_DB_PATH", test_db)
     return test_db
 
 
-def test_models_strictness():
-    """Verifies that strict Pydantic schemas forbid extra fields."""
+def test_models_strictness() -> None:
+    """Strict Pydantic schemas forbid undeclared fields."""
     with pytest.raises(ValidationError):
         MarketSignal(
             title="Valid Title",
-            unexpected_field="disallowed",  # Should trigger ValidationError
+            unexpected_field="disallowed",  # type: ignore[call-arg]
         )
 
 
-def test_payload_max_length_security():
-    """Verifies that oversized payloads trigger ValidationError for DoS protection."""
+def test_models_reject_blank_title() -> None:
+    """Empty or whitespace-only titles are rejected."""
     with pytest.raises(ValidationError):
-        MarketSignal(
-            title="A" * 501,  # Exceeds max_length=500
-        )
+        MarketSignal(title="")
     with pytest.raises(ValidationError):
-        MarketSignal(
-            title="Normal Title",
-            content="B" * 20001,  # Exceeds max_length=20000
-        )
+        MarketSignal(title="   \t\n  ")
 
 
-def test_db_initialization_and_seed(setup_test_db):
-    """Verifies database initialization and presence of the 3 covered companies."""
-    chip = load_company_memory(setup_test_db, "chipmaker")
+def test_payload_max_length_security() -> None:
+    """Oversized payloads trigger ValidationError for DoS protection."""
+    with pytest.raises(ValidationError):
+        MarketSignal(title="A" * 501)
+    with pytest.raises(ValidationError):
+        MarketSignal(title="Normal Title", content="B" * 20001)
+
+
+def test_db_initialization_and_idempotent_seed(isolated_db: Path) -> None:
+    """Database initializes WAL storage and seeds the 3 covered companies idempotently."""
+    seed_default_companies(isolated_db)  # Second call should not duplicate rows
+
+    chip = load_company_memory(isolated_db, "chipmaker", limit=20)
     assert chip.found_in_db is True
     assert chip.target_company == "chipmaker"
     assert chip.previous_decision == "buy"
     assert len(chip.facts) == 5
 
-    auto = load_company_memory(setup_test_db, "automotive_company")
+    auto = load_company_memory(isolated_db, "automotive_company")
     assert auto.found_in_db is True
     assert auto.previous_decision == "watch"
 
-    media = load_company_memory(setup_test_db, "media_company")
+    media = load_company_memory(isolated_db, "media_company")
     assert media.found_in_db is True
     assert media.previous_decision == "sell"
 
+    untracked = load_company_memory(isolated_db, "other")
+    assert untracked.found_in_db is False
+    assert untracked.previous_decision == "none"
 
-def test_router_triage_noise():
-    """Verifies cognitive router prunes noise to the ignore path."""
+
+def test_simulator_entity_inference_avoids_ev_substring_collision() -> None:
+    """Entity inference parses explicit headers and avoids matching 'ev' inside 'previous'/'review'."""
+    prompt = (
+        "Company: media_company\n"
+        "Database Prior Decision: sell\n"
+        "Previous review noted streaming revenue headwinds.\n"
+    )
+    assert _infer_company_alias(prompt) == "media_company"
+
+
+def test_router_triage_noise() -> None:
+    """Cognitive router prunes noise to the ignore path."""
     noise_signal = MarketSignal(
         title="Downtown marathon announces road closures for race weekend",
         source="City News",
@@ -87,107 +99,134 @@ def test_router_triage_noise():
     assert telemetry.classification_ms <= 150.0
 
 
-def test_router_triage_chipmaker():
-    """Verifies cognitive router detects chipmaker semiconductor events."""
-    chip_signal = MarketSignal(
+def test_router_triage_all_tracked_companies() -> None:
+    """Cognitive router maps chipmaker, automotive_company, and media_company accurately."""
+    chip_sig = MarketSignal(
         title="Next-gen AI GPU accelerator achieves breakthrough compute efficiency",
         source="SemiTech",
         content="Datacenter cluster orders increase 40%.",
     )
-    classification, telemetry = classify_market_signal(chip_signal)
-    assert classification.target_company == "chipmaker"
-    assert classification.processing_path in ["quick_update", "full_review"]
-    assert classification.relevance in ["high", "medium"]
+    cls_chip, _ = classify_market_signal(chip_sig)
+    assert cls_chip.target_company == "chipmaker"
+    assert cls_chip.processing_path == "quick_update"
+
+    auto_sig = MarketSignal(
+        title="NHTSA opens safety recall probe covering 350,000 electric vehicles",
+        source="AutoWire",
+    )
+    cls_auto, _ = classify_market_signal(auto_sig)
+    assert cls_auto.target_company == "automotive_company"
+    assert cls_auto.processing_path == "full_review"
+
+    media_sig = MarketSignal(
+        title="Streaming platform renews broadcasting rights for $4.2B",
+        source="Sports Business",
+    )
+    cls_media, _ = classify_market_signal(media_sig)
+    assert cls_media.target_company == "media_company"
+    assert cls_media.processing_path == "fact_refresh"
 
 
-def test_pipeline_early_exit_sla(setup_test_db):
-    """Verifies that irrelevant signals short-circuit within sub-100ms SLA."""
+def test_pipeline_early_exit_sla(isolated_db: Path) -> None:
+    """Irrelevant signals short-circuit after triage within SLA."""
     noise_signal = MarketSignal(
         title="Severe blizzard warning issued for Great Lakes region",
         source="WeatherDesk",
     )
-    result = run_signal_pipeline(noise_signal, db_path=setup_test_db)
+    result = run_signal_pipeline(noise_signal, db_path=isolated_db)
     assert result.decision_action == "ignore"
     assert result.processing_path == "ignore"
-    assert len(result.steps_executed) == 1
-    assert result.steps_executed[0] == "classify_signal"
-    # Latency SLA check
+    assert result.steps_executed == ["classify_signal"]
     assert result.telemetry.total_duration_ms <= 150.0
 
 
-def test_pipeline_active_path_sla(setup_test_db):
-    """Verifies active multi-step evaluation completes within <1,500ms SLA."""
+def test_pipeline_quick_update_skips_comparison(isolated_db: Path) -> None:
+    """Confirmatory chipmaker signal skips compare_with_prior_decision and stays within SLA."""
     active_signal = MarketSignal(
         title="NVIDIA Blackwell Ultra GPU orders accelerate across all tier-1 cloud providers",
         source="TechWire",
         content="Datacenter rack allocations sold out through Q3 next year.",
     )
-    result = run_signal_pipeline(active_signal, db_path=setup_test_db)
+    result = run_signal_pipeline(active_signal, db_path=isolated_db)
     assert result.target_company == "chipmaker"
-    assert result.decision_action in ["buy", "watch"]
-    assert len(result.steps_executed) >= 3
-    # Latency SLA check
+    assert result.processing_path == "quick_update"
+    assert result.decision_action == "buy"
+    assert "compare_with_prior_decision" not in result.steps_executed
+    assert result.steps_executed == [
+        "classify_signal",
+        "load_company_memory",
+        "extract_fresh_facts",
+        "update_decision",
+    ]
     assert result.telemetry.total_duration_ms <= 1500.0
+    assert result.telemetry.latency_ms <= result.telemetry.total_duration_ms + 5.0
 
-    # Verify audit log was recorded in SQLite
-    logs = get_audit_logs(setup_test_db, limit=5)
-    assert len(logs) >= 1
+    logs = get_audit_logs(isolated_db, limit=5)
+    assert len(logs) == 1
     assert logs[0]["target_company"] == "chipmaker"
 
 
-def test_fastapi_server_endpoints(setup_test_db):
-    """Verifies FastAPI health, company memory, audit, and signal evaluation endpoints."""
-    with TestClient(app) as client:
-        # 1. Health check
-        res_health = client.get("/healthz")
-        assert res_health.status_code == 200
-        assert res_health.json()["status"] == "healthy"
+def test_models_reject_non_finite_telemetry_and_allow_ignore_memory() -> None:
+    """TelemetryMetrics rejects NaN/Inf/negative values; CompanyMemoryContext allows 'ignore'."""
+    with pytest.raises(ValidationError):
+        TelemetryMetrics(total_duration_ms=float("nan"))
+    with pytest.raises(ValidationError):
+        TelemetryMetrics(total_duration_ms=10.0, latency_ms=float("inf"))
+    with pytest.raises(ValidationError):
+        TelemetryMetrics(total_duration_ms=-1.0)
 
-        # 2. Company context
-        res_comp = client.get("/api/v1/companies/chipmaker")
-        assert res_comp.status_code == 200
-        assert res_comp.json()["target_company"] == "chipmaker"
-        assert res_comp.json()["previous_decision"] == "buy"
-
-        # 3. Synchronous signal evaluation
-        payload = {
-            "title": "Automotive recall announced for 200,000 late-model EVs over battery overheating",
-            "source": "AutoNews Wire",
-            "content": "Regulators recommend immediate firmware patching.",
-            "timestamp": "2026-11-03T20:00:00Z"
-        }
-        res_signal = client.post("/api/v1/signal", json=payload)
-        assert res_signal.status_code == 200
-        data = res_signal.json()
-        assert data["target_company"] == "automotive_company"
-        assert data["telemetry"]["total_duration_ms"] <= 1500.0
-
-        # 4. Audit trail check
-        res_audit = client.get("/api/v1/audit?limit=5")
-        assert res_audit.status_code == 200
-        assert len(res_audit.json()) >= 1
-
-
-def test_webhook_ssrf_protection():
-    """Verifies that SSRF attempts to cloud metadata IPs or invalid protocols are blocked."""
-    from dispatcher import dispatch_webhook
-    from models import TelemetryMetrics
-
-    dummy_result = SignalWorkflowResult(
-        signal_id="sig_test_ssrf",
-        title="Test",
+    ctx = CompanyMemoryContext(
+        found_in_db=True,
         target_company="chipmaker",
-        processing_path="quick_update",
-        decision_action="buy",
-        risk_level="low",
-        confidence=0.9,
-        summary="Summary",
-        time_horizon="12_months",
-        steps_executed=["classify_signal"],
-        telemetry=TelemetryMetrics(total_duration_ms=50.0),
+        previous_decision="ignore",
     )
+    assert ctx.previous_decision == "ignore"
 
-    # Metadata service blocked
-    assert dispatch_webhook(dummy_result, webhook_url="http://169.254.169.254/latest/meta-data") is False
-    # Insecure scheme blocked
-    assert dispatch_webhook(dummy_result, webhook_url="ftp://malicious.site/hook") is False
+
+def test_db_read_only_missing_file_and_non_positive_limit(tmp_path: Path) -> None:
+    """read_only=True raises FileNotFoundError on missing DB; non-positive limits return empty."""
+    from financial_signal_screener.db import get_connection
+
+    missing = tmp_path / "does_not_exist.sqlite"
+    with pytest.raises(FileNotFoundError):
+        get_connection(missing, read_only=True)
+    assert not missing.exists()
+
+    special_dir = tmp_path / "dir#hash spaces"
+    special_db = special_dir / "mem.sqlite"
+    init_db(special_db)
+    assert load_company_memory(special_db, "chipmaker", limit=0).found_in_db is False
+    assert load_company_memory(special_db, "chipmaker", limit=-1).facts == []
+    assert load_company_memory(special_db, "chipmaker", limit=2).found_in_db is True
+    assert get_audit_logs(special_db, limit=0) == []
+
+
+def test_pipeline_initializes_preexisting_empty_db_file(tmp_path: Path) -> None:
+    """A pre-created 0-byte SQLite file is still initialized before querying."""
+    empty_db = tmp_path / "empty.sqlite"
+    empty_db.touch()
+    signal = MarketSignal(
+        title="DOJ issues antitrust subpoenas targeting AI chip bundling practices",
+        source="Bloomberg",
+        content="Federal regulators expand semiconductor dominance probe.",
+    )
+    result = run_signal_pipeline(signal, db_path=empty_db)
+    assert result.target_company == "chipmaker"
+    assert len(get_audit_logs(empty_db, limit=5)) == 1
+
+
+def test_pipeline_full_review_runs_comparison_and_auto_inits_db(tmp_path: Path) -> None:
+    """Adverse signal executes full_review including delta comparison and auto-inits missing DB."""
+    fresh_db = tmp_path / "auto_created.sqlite"
+    adverse_signal = MarketSignal(
+        title="DOJ issues antitrust subpoenas targeting AI chip bundling practices",
+        source="Bloomberg",
+        content="Federal regulators expand semiconductor dominance probe.",
+    )
+    result = run_signal_pipeline(adverse_signal, db_path=fresh_db)
+    assert result.target_company == "chipmaker"
+    assert result.processing_path == "full_review"
+    assert "compare_with_prior_decision" in result.steps_executed
+    assert result.decision_action == "watch"
+    assert result.risk_level == "high"
+    assert fresh_db.exists()

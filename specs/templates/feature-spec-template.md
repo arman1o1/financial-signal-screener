@@ -38,7 +38,7 @@
 ### 3.1 Manual Verification Steps
 ```bash
 # Test command or curl invocation
-python screener.py --replay data/scenarios.json --verbose
+signal-screener --replay data/scenarios.json --verbose
 curl -X POST http://localhost:8000/api/v1/signal -H "Content-Type: application/json" -d @sample_signal.json
 ```
 

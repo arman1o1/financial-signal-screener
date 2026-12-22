@@ -1,16 +1,25 @@
-"""
-Synchronous, sub-second cognitive pipeline orchestrating:
+"""Synchronous, sub-second cognitive pipeline orchestrating:
+
 Signal Triage -> Company Memory Retrieval -> Fact Extraction -> Thesis Delta Comparison -> Decision Synthesis.
 """
 
+from __future__ import annotations
+
 import hashlib
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
-from client import call_structured_cerebras, get_cerebras_client
-from db import DEFAULT_DB_PATH, load_company_memory, log_signal_audit, save_company_decision
-from models import (
+from financial_signal_screener.client import call_structured_cerebras, get_cerebras_client
+from financial_signal_screener.db import (
+    DEFAULT_DB_PATH,
+    db_connection,
+    init_db,
+    load_company_memory,
+    log_signal_audit,
+    save_company_decision,
+)
+from financial_signal_screener.models import (
     MarketSignal,
     MarketSignalComparison,
     MarketSignalDecision,
@@ -18,7 +27,7 @@ from models import (
     SignalWorkflowResult,
     TelemetryMetrics,
 )
-from router import classify_market_signal
+from financial_signal_screener.router import classify_market_signal
 
 FACTS_SYSTEM_PROMPT = """
 You are an equity research fact extractor.
@@ -45,7 +54,7 @@ Keep summary concise, authoritative, and direct.
 def _generate_signal_id(signal: MarketSignal) -> str:
     """Generates a deterministic 10-char signal identifier."""
     raw = f"{signal.title}_{signal.timestamp}_{signal.source}"
-    return f"sig_{hashlib.sha256(raw.encode()).hexdigest()[:10]}"
+    return f"sig_{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:10]}"
 
 
 def run_signal_pipeline(
@@ -54,29 +63,38 @@ def run_signal_pipeline(
     client: Any = None,
     save_to_db: bool = True,
 ) -> SignalWorkflowResult:
-    """
-    Executes the full end-to-end multi-tool workflow synchronously.
+    """Executes the end-to-end multi-tool workflow synchronously.
+
     Enforces selective tool routing to stay inside human interactive latency budgets.
     """
     workflow_start = time.perf_counter()
     signal_id = _generate_signal_id(signal)
-    active_client = client or get_cerebras_client()
+    active_client = client if client is not None else get_cerebras_client()
     executed_steps = ["classify_signal"]
     total_tokens = 0
+    cumulative_provider_latency_ms = 0.0
+
+    if save_to_db:
+        init_db(db_path)
 
     # Step 1: Cognitive Router Triage (<100ms)
     classification, router_telemetry = classify_market_signal(signal, client=active_client)
     total_tokens += router_telemetry.completion_tokens
+    cumulative_provider_latency_ms += router_telemetry.latency_ms
 
     # Early Exit Path: Ignore or Untracked Entity
-    if classification.relevance == "ignore" or classification.target_company == "other":
+    if (
+        classification.relevance == "ignore"
+        or classification.target_company == "other"
+        or classification.processing_path == "ignore"
+    ):
         total_time_ms = round((time.perf_counter() - workflow_start) * 1000, 1)
         telemetry = TelemetryMetrics(
             total_duration_ms=total_time_ms,
             classification_ms=router_telemetry.classification_ms,
             tokens_per_second=router_telemetry.tokens_per_second,
             completion_tokens=total_tokens,
-            latency_ms=router_telemetry.latency_ms,
+            latency_ms=round(cumulative_provider_latency_ms, 1),
             provider=router_telemetry.provider,
         )
         result = SignalWorkflowResult(
@@ -102,11 +120,11 @@ def run_signal_pipeline(
 
     # Step 3: Extract Fresh Facts
     executed_steps.append("extract_fresh_facts")
-    facts_user_prompt = f"""
-    Target Company: {classification.target_company}
-    Signal Title: {signal.title}
-    Signal Content: {signal.content}
-    """
+    facts_user_prompt = (
+        f"Target Company: {classification.target_company}\n"
+        f"Signal Title: {signal.title}\n"
+        f"Signal Content: {signal.content}\n"
+    )
     facts, facts_metrics = call_structured_cerebras(
         schema_model=MarketSignalFacts,
         user_prompt=facts_user_prompt,
@@ -115,21 +133,22 @@ def run_signal_pipeline(
         max_completion_tokens=400,
         temperature=0.0,
     )
-    total_tokens += facts_metrics["completion_tokens"]
+    total_tokens += int(facts_metrics["completion_tokens"])
+    cumulative_provider_latency_ms += float(facts_metrics["latency_ms"])
 
     # Step 4: Conditional Delta Comparison (Skip for quick_update)
-    comparison = None
-    if classification.processing_path in ["fact_refresh", "full_review"]:
+    comparison: MarketSignalComparison | None = None
+    if classification.processing_path in {"fact_refresh", "full_review"}:
         executed_steps.append("compare_with_prior_decision")
-        comparison_user_prompt = f"""
-        Company: {classification.target_company}
-        Previous Decision: {company_context.previous_decision}
-        Analyst Note: {company_context.analyst_note}
-        Historical Facts: {company_context.facts}
-        Fresh Facts: {facts.key_facts}
-        Metric Changes: {facts.metric_changes}
-        Signal Sentiment: {facts.signal_sentiment}
-        """
+        comparison_user_prompt = (
+            f"Company: {classification.target_company}\n"
+            f"Previous Decision: {company_context.previous_decision}\n"
+            f"Analyst Note: {company_context.analyst_note}\n"
+            f"Historical Facts: {company_context.facts}\n"
+            f"Fresh Facts: {facts.key_facts}\n"
+            f"Metric Changes: {facts.metric_changes}\n"
+            f"Signal Sentiment: {facts.signal_sentiment}\n"
+        )
         comparison, comp_metrics = call_structured_cerebras(
             schema_model=MarketSignalComparison,
             user_prompt=comparison_user_prompt,
@@ -138,20 +157,25 @@ def run_signal_pipeline(
             max_completion_tokens=450,
             temperature=0.0,
         )
-        total_tokens += comp_metrics["completion_tokens"]
+        total_tokens += int(comp_metrics["completion_tokens"])
+        cumulative_provider_latency_ms += float(comp_metrics["latency_ms"])
 
     # Step 5: Audited Decision Synthesis
     executed_steps.append("update_decision")
-    comparison_text = comparison.model_dump_json(indent=2) if comparison else "Skipped (Confirmatory Quick Update)"
-    decision_user_prompt = f"""
-    Company: {classification.target_company}
-    Signal Title: {signal.title}
-    Signal Content: {signal.content}
-    Database Prior Decision: {company_context.previous_decision}
-    Database Prior Note: {company_context.analyst_note}
-    Extracted Fresh Facts: {facts.key_facts}
-    Delta Comparison: {comparison_text}
-    """
+    comparison_text = (
+        comparison.model_dump_json(indent=2)
+        if comparison is not None
+        else "Skipped (Confirmatory Quick Update)"
+    )
+    decision_user_prompt = (
+        f"Company: {classification.target_company}\n"
+        f"Signal Title: {signal.title}\n"
+        f"Signal Content: {signal.content}\n"
+        f"Database Prior Decision: {company_context.previous_decision}\n"
+        f"Database Prior Note: {company_context.analyst_note}\n"
+        f"Extracted Fresh Facts: {facts.key_facts}\n"
+        f"Delta Comparison: {comparison_text}\n"
+    )
     decision, dec_metrics = call_structured_cerebras(
         schema_model=MarketSignalDecision,
         user_prompt=decision_user_prompt,
@@ -160,9 +184,9 @@ def run_signal_pipeline(
         max_completion_tokens=450,
         temperature=0.1,
     )
-    total_tokens += dec_metrics["completion_tokens"]
+    total_tokens += int(dec_metrics["completion_tokens"])
+    cumulative_provider_latency_ms += float(dec_metrics["latency_ms"])
 
-    # Calculate end-to-end timing
     total_elapsed_sec = time.perf_counter() - workflow_start
     total_time_ms = round(total_elapsed_sec * 1000, 1)
     overall_tps = round(total_tokens / total_elapsed_sec, 1) if total_elapsed_sec > 0 else 0.0
@@ -172,7 +196,7 @@ def run_signal_pipeline(
         classification_ms=router_telemetry.classification_ms,
         tokens_per_second=overall_tps,
         completion_tokens=total_tokens,
-        latency_ms=total_time_ms,
+        latency_ms=round(cumulative_provider_latency_ms, 1),
         provider=router_telemetry.provider,
     )
 
@@ -191,12 +215,14 @@ def run_signal_pipeline(
     )
 
     if save_to_db:
-        save_company_decision(
-            db_path=db_path,
-            target_company=classification.target_company,
-            decision=decision,
-            fact=facts.key_facts[0] if facts.key_facts else signal.title,
-        )
-        log_signal_audit(db_path, result, source=signal.source)
+        with db_connection(db_path) as conn:
+            save_company_decision(
+                db_path=db_path,
+                target_company=classification.target_company,
+                decision=decision,
+                fact=facts.key_facts[0] if facts.key_facts else signal.title,
+                conn=conn,
+            )
+            log_signal_audit(db_path, result, source=signal.source, conn=conn)
 
     return result

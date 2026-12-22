@@ -10,7 +10,7 @@
 ## 1. Overview & Motivation
 
 ### 1.1 Problem Statement
-Modern institutional investment desks and compliance teams face thousands of unstructured corporate events each day—regulatory filings, press releases, supply chain disruptions, and executive statements. Existing LLM-powered surveillance architectures rely on standard GPU cloud endpoints and asynchronous processing (message queues, background workers, polling loops). This introduces 15–45 second response delays, creating unacceptable lag for real-time market surveillance, order desk alerts, and fast compliance interventions.
+Modern institutional investment desks and compliance teams face thousands of unstructured corporate events each day – regulatory filings, press releases, supply chain disruptions, and executive statements. Existing LLM-powered surveillance architectures rely on standard GPU cloud endpoints and asynchronous processing (message queues, background workers, polling loops). This introduces 15–45 second response delays, creating unacceptable lag for real-time market surveillance, order desk alerts, and fast compliance interventions.
 
 ### 1.2 Core Capabilities
 - **Sub-100ms Signal Triage**: Classify signal relevance, map entity aliases to tracked tickers, and pick the optimal execution path in under 100ms using Cerebras ultra-fast decode.
@@ -59,9 +59,9 @@ flowchart TD
 
 ### 3.1 Dual-Interface Architecture
 
-#### Interface A: CLI Runner (`screener.py`)
+#### Interface A: CLI Runner (`cli.py`)
 ```bash
-python screener.py [OPTIONS]
+signal-screener [OPTIONS]
 ```
 - `--replay <file.json>`: Path to local benchmark dataset for deterministic scenario playback (default: `data/scenarios.json`).
 - `--live-rss`: Stream recent corporate announcements from SEC EDGAR / Yahoo RSS feeds.
