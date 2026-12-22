@@ -42,7 +42,7 @@
 - [ ] Implement `pipeline.py` sequencing Router → Memory → Extraction → Comparison → Decision.
 
 ### Phase 2 Backlog
-- [ ] Implement `screener.py` CLI with `--replay`, `--filter-ticker`, and `--verbose` flags.
+- [ ] Implement `cli.py` (`signal-screener`) with `--replay`, `--filter-ticker`, and `--verbose` flags.
 - [ ] Implement `server.py` FastAPI service with `/api/v1/signal` endpoint and health checks.
 - [ ] Implement `dispatcher.py` managing multi-sink alerting (Terminal, DB audit, Webhook).
 

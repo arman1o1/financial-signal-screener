@@ -3,6 +3,12 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Packaging and build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
 # Virtual environments
 .venv/
 venv/
@@ -16,13 +22,17 @@ ENV/
 *.pem
 *.key
 
-# Local SQLite databases and memory
+# Local SQLite databases and WAL files
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 *.sqlite3
 *.db
 
-# Testing and coverage caches
+# Testing, linting, and type-checking caches
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .coverage
 htmlcov/
 
